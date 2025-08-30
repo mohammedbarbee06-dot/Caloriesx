@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>حاسبة السعرات الحرارية</title>
+
+    <!-- مكتبات للتقارير -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css" rel="stylesheet">
+
+    <style>
+        /* تصميم الصفحة */
+        body {
+            font-family: Tahoma, sans-serif;
+            background: #f4f4f4;
+            margin: 0;
+            padding: 0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            transition: background 0.3s, color 0.3s;
+        }
+        body.dark {
+            background: #121212;
+            color: #f4f4f4;
+        }
+        .container {
+            background: #fff;
+            padding: 20px;
+            border-radius: 12px;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.1);
+            width: 400px;
+            text-align: center;
+            transition: all 0.3s ease;
+        }
+        body.dark .container {
+            background: #1e1e1e;
+        }
+        h1 {
+            margin-bottom: 15px;
+        }
+        input, select {
+            width: 90%;
+            padding: 10px;
+            margin: 6px 0;
+            border-radius: 8px;
+            border: 1px solid #ccc;
+        }
+        .suggestions {
+            background: #fff;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            max-height: 150px;
+            overflow-y: auto;
+            width: 90%;
+            margin: 0 auto;
+            text-align: right;
+        }
+        .suggestions div {
+            padding: 10px;
+            cursor: pointer;
+        }
+        .suggestions div:hover {
+            background: #f1f1f1;
+        }
+        button {
+            width: 95%;
+            padding: 10px;
+            background: #28a745;
+            color: #fff;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            margin-top: 8px;
+            cursor: pointer;
+        }
+        button:hover {
+            background: #218838;
+        }
+        .toggle-dark {
+            background: #333;
+        }
+        .progress {
+            width: 95%;
+            height: 20px;
+            background: #ddd;
+            border-radius: 10px;
+            margin: 10px auto;
+            overflow: hidden;
+        }
+        .progress-bar {
+            height: 100%;
+            background: #28a745;
+            width: 0;
+            transition: width 0.3s;
+        }
+        ul {
+            list-style: none;
+            padding: 0;
+            text-align: right;
+        }
+        li {
+            background: #f8f8f8;
+            padding: 10px;
+            margin: 6px 0;
+            border-radius: 8px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        body.dark li {
+            background: #333;
+        }
+        .delete {
+            background: #dc3545;
+            color: white;
+            border: none;
+            padding: 6px 10px;
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        .delete:hover {
+            background: #c82333;
+        }
+        .total {
+            font-weight: bold;
+            margin-top: 15px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>حاسبة السعرات الحرارية</h1>
+
+    <input type="text" id="mealName" placeholder="اسم الوجبة" oninput="showSuggestions()">
+    <div class="suggestions" id="suggestions"></div>
+
+    <input type="number" id="quantity" placeholder="الكمية" value="100" oninput="updateCalories()">
+    <select id="unit" onchange="updateCalories()">
+        <option value="g">جرام</option>
+        <option value="kg">كيلوجرام</option>
+        <option value="piece">حبة</option>
+    </select>
+
+    <input type="number" id="calories" placeholder="السعرات الحرارية" readonly>
+    <input type="number" id="protein" placeholder="البروتين" readonly>
+    <input type="number" id="carb" placeholder="الكربوهيدرات" readonly>
+    <input type="number" id="fat" placeholder="الدهون" readonly>
+
+    <button onclick="addMeal()">إضافة وجبة</button>
+    <button onclick="toggleDarkMode()" class="toggle-dark">الوضع الليلي</button>
+    <button onclick="downloadPDF()">تصدير PDF</button>
+    <button onclick="downloadExcel()">تصدير Excel</button>
+
+    <div class="progress">
+        <div class="progress-bar" id="progressBar"></div>
+    </div>
+    <div>الهدف اليومي: <span id="goal">2000</span> سعرة</div>
+    <div class="total">المجموع: <span id="totalCalories">0</span> سعرة</div>
+    <ul id="mealList"></ul>
+</div>
+
+<script>
+// قاعدة البيانات مع معلومات العناصر
+const foodDB = {
+    "أرز أبيض": { cal: 130, protein: 2.4, carb: 28, fat: 0.3, unitWeight: 100 },
+    "موز": { cal: 89, protein: 1.1, carb: 23, fat: 0.3, unitWeight: 120 },
+    "تفاح": { cal: 52, protein: 0.3, carb: 14, fat: 0.2, unitWeight: 180 },
+    "دجاج مشوي": { cal: 239, protein: 26, carb: 0, fat: 14, unitWeight: 100 },
+    "بيض مسلوق": { cal: 78, protein: 6, carb: 1, fat: 5, unitWeight: 50 }
+};
+
+// أهداف يومية
+const goals = {
+    calories: 2000,
+    protein: 150,
+    carb: 250,
+    fat: 70
+};
+
+// متغيرات للاحتساب
+let totalCalories = 0;
+let totalProtein = 0;
+let totalCarb = 0;
+let totalFat = 0;
+
+document.getElementById('goal').innerText = goals.calories;
+
+// عرض الاقتراحات
+function showSuggestions() {
+    const input = document.getElementById('mealName').value.trim();
+    const suggestionsDiv = document.getElementById('suggestions');
+    suggestionsDiv.innerHTML = '';
+    if (input.length === 0) return;
+    const matches = Object.keys(foodDB).filter(food => food.includes(input));
+    matches.forEach(food => {
+        const div = document.createElement('div');
+        div.textContent = food;
+        div.onclick = () => {
+            document.getElementById('mealName').value = food;
+            updateCalories();
+            suggestionsDiv.innerHTML = '';
+        };
+        suggestionsDiv.appendChild(div);
+    });
+}
+
+// تحديث السعرات
+function updateCalories() {
+    const meal = document.getElementById('mealName').value.trim();
+    const quantity = parseFloat(document.getElementById('quantity').value) || 0;
+    const unit = document.getElementById('unit').value;
+    let weight = quantity;
+
+    if (unit === 'kg') {
+        weight *= 1000;
+    } else if (unit === 'piece') {
+        weight = foodDB[meal]?.unitWeight * quantity || weight;
+    }
+
+    if (foodDB[meal]) {
+        const cal = foodDB[meal].cal * (weight / 100);
+        const protein = foodDB[meal].protein * (weight / 100);
+        const carb = foodDB[meal].carb * (weight / 100);
+        const fat = foodDB[meal].fat * (weight / 100);
+
+        document.getElementById('calories').value = Math.round(cal);
+        document.getElementById('protein').value = Math.round(protein);
+        document.getElementById('carb').value = Math.round(carb);
+        document.getElementById('fat').value = Math.round(fat);
+    } else {
+        document.getElementById('calories').value = '';
+        document.getElementById('protein').value = '';
+        document.getElementById('carb').value = '';
+        document.getElementById('fat').value = '';
+    }
+}
+
+// إضافة الوجبة
+function addMeal() {
+    const mealName = document
